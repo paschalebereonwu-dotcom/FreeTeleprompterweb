@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Teleprompter</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #f9f9f7;
+    --surface: #ffffff;
+    --border: rgba(0,0,0,0.12);
+    --border-med: rgba(0,0,0,0.22);
+    --text: #1a1a1a;
+    --text-muted: #666;
+    --accent: #2563eb;
+    --accent-bg: #eff6ff;
+    --danger-bg: #fef2f2;
+    --danger: #dc2626;
+    --radius: 10px;
+    --radius-lg: 14px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111;
+      --surface: #1c1c1e;
+      --border: rgba(255,255,255,0.1);
+      --border-med: rgba(255,255,255,0.2);
+      --text: #f0f0f0;
+      --text-muted: #999;
+      --accent-bg: #1e3a5f;
+      --danger-bg: #3b1313;
+    }
+  }
+  body { background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; min-height: 100vh; padding: 2rem 1rem; }
+  .container { max-width: 720px; margin: 0 auto; }
+  h1 { font-size: 26px; font-weight: 600; margin-bottom: 0.25rem; }
+  .subtitle { font-size: 14px; color: var(--text-muted); margin-bottom: 1.5rem; }
+  .card { background: var(--surface); border: 0.5px solid var(--border); border-radius: var(--radius-lg); padding: 1.5rem; margin-bottom: 1rem; }
+  textarea { width: 100%; height: 200px; resize: vertical; font-size: 15px; font-family: inherit; padding: 12px 14px; border: 0.5px solid var(--border-med); border-radius: var(--radius); background: var(--bg); color: var(--text); line-height: 1.6; }
+  textarea:focus { outline: none; box-shadow: 0 0 0 2px var(--accent); }
+  textarea::placeholder { color: var(--text-muted); }
+  .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-top: 1.25rem; }
+  @media (max-width: 480px) { .controls { grid-template-columns: 1fr; } }
+  .ctrl-group label { display: block; font-size: 12px; font-weight: 500; color: var(--text-muted); margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.04em; }
+  .slider-row { display: flex; align-items: center; gap: 10px; }
+  .slider-row input[type=range] { flex: 1; accent-color: var(--accent); }
+  .slider-val { font-size: 14px; font-weight: 600; min-width: 40px; text-align: right; color: var(--text); }
+  .btn-row { display: flex; gap: 10px; margin-top: 1.25rem; flex-wrap: wrap; }
+  button { padding: 10px 20px; border: 0.5px solid var(--border-med); border-radius: var(--radius); background: transparent; color: var(--text); font-size: 14px; font-family: inherit; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: background 0.15s, transform 0.1s; }
+  button:hover { background: var(--border); }
+  button:active { transform: scale(0.98); }
+  .btn-primary { background: var(--accent); color: #fff; border-color: transparent; font-weight: 500; }
+  .btn-primary:hover { opacity: 0.88; background: var(--accent); }
+  .shortcuts { font-size: 12px; color: var(--text-muted); margin-top: 1rem; line-height: 1.8; }
+  kbd { background: var(--border); border-radius: 4px; padding: 1px 6px; font-size: 11px; font-family: monospace; }
+
+  /* ── Teleprompter fullscreen ── */
+  #tp { display: none; position: fixed; inset: 0; background: #000; z-index: 9999; flex-direction: column; }
+  #tp.on { display: flex; }
+  #progress { height: 4px; background: #222; flex-shrink: 0; }
+  #progress-fill { height: 100%; background: #fff; width: 0%; }
+  #scroll-wrap { flex: 1; overflow: hidden; position: relative; cursor: pointer; }
+  #scroll-text { position: absolute; width: 100%; padding: 60vh 10vw; color: #fff; font-weight: 800; text-align: center; line-height: 1.55; will-change: transform; }
+  #scroll-text p { margin-bottom: 1.2em; }
+  #tp-bar { background: rgba(15,15,15,0.96); border-top: 1px solid #2a2a2a; padding: 10px 20px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center; }
+  .tp-btn { background: #1e1e1e; color: #e0e0e0; border: 1px solid #333; border-radius: 8px; padding: 7px 14px; font-size: 13px; font-family: inherit; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; transition: background 0.1s; }
+  .tp-btn:hover { background: #2e2e2e; }
+  .tp-btn.lit { background: #fff; color: #000; }
+  .tp-sep { width: 1px; height: 24px; background: #333; margin: 0 4px; }
+  .tp-label { color: #555; font-size: 12px; }
+  .tp-val { color: #ccc; font-size: 13px; font-weight: 600; min-width: 32px; text-align: center; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>&#127909; Teleprompter</h1>
+  <p class="subtitle">Paste your script, set your speed and size, then go fullscreen.</p>
+
+  <div class="card">
+    <textarea id="script" placeholder="Paste or type your script here…"></textarea>
+
+    <div class="controls">
+      <div class="ctrl-group">
+        <label>Font size</label>
+        <div class="slider-row">
+          <input type="range" id="fs" min="24" max="100" step="2" value="54">
+          <span class="slider-val" id="fs-out">54px</span>
+        </div>
+      </div>
+      <div class="ctrl-group">
+        <label>Scroll speed</label>
+        <div class="slider-row">
+          <input type="range" id="spd" min="1" max="10" step="1" value="3">
+          <span class="slider-val" id="spd-out">3</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="btn-row">
+      <button class="btn-primary" onclick="launch()">&#9654; Start teleprompter</button>
+    </div>
+
+    <div class="shortcuts">
+      <strong>Keyboard shortcuts (while running):</strong>&nbsp;
+      <kbd>Space</kbd> play/pause &nbsp;
+      <kbd>↑</kbd><kbd>↓</kbd> speed &nbsp;
+      <kbd>+</kbd><kbd>−</kbd> font size &nbsp;
+      <kbd>R</kbd> restart &nbsp;
+      <kbd>Esc</kbd> exit
+    </div>
+  </div>
+</div>
+
+<!-- Fullscreen teleprompter -->
+<div id="tp" role="region" aria-label="Teleprompter">
+  <div id="progress"><div id="progress-fill"></div></div>
+  <div id="scroll-wrap" onclick="togglePlay()" title="Click to pause/play">
+    <div id="scroll-text"></div>
+  </div>
+  <div id="tp-bar">
+    <button class="tp-btn" id="pp-btn" onclick="togglePlay()">&#9646;&#9646; Pause</button>
+    <div class="tp-sep"></div>
+    <span class="tp-label">Size</span>
+    <button class="tp-btn" onclick="adjSize(-2)">&#8722;</button>
+    <span class="tp-val" id="tp-fs">54px</span>
+    <button class="tp-btn" onclick="adjSize(2)">&#43;</button>
+    <div class="tp-sep"></div>
+    <span class="tp-label">Speed</span>
+    <button class="tp-btn" onclick="adjSpd(-1)">&#8722;</button>
+    <span class="tp-val" id="tp-spd">3</span>
+    <button class="tp-btn" onclick="adjSpd(1)">&#43;</button>
+    <div class="tp-sep"></div>
+    <button class="tp-btn" id="mir-btn" onclick="toggleMirror()">&#8644; Mirror</button>
+    <button class="tp-btn" onclick="restart()">&#8635; Restart</button>
+    <div class="tp-sep"></div>
+    <button class="tp-btn" onclick="exit()" style="color:#f87171;">&#10005; Exit</button>
+  </div>
+</div>
+
+<script>
+  let playing = false, raf = null, y = 0, fs = 54, spd = 3, mirrored = false, last = null;
+
+  document.getElementById('fs').oninput = function() { fs = +this.value; document.getElementById('fs-out').textContent = fs + 'px'; };
+  document.getElementById('spd').oninput = function() { spd = +this.value; document.getElementById('spd-out').textContent = spd; };
+
+  function launch() {
+    const text = document.getElementById('script').value.trim();
+    if (!text) { alert('Please enter your script first.'); return; }
+    const el = document.getElementById('scroll-text');
+    el.innerHTML = text.split(/\n\n+/).map(p => '<p>' + p.replace(/\n/g, '<br>') + '</p>').join('');
+    el.style.fontSize = fs + 'px';
+    document.getElementById('tp-fs').textContent = fs + 'px';
+    document.getElementById('tp-spd').textContent = spd;
+    y = 0; el.style.transform = 'translateY(0)';
+    document.getElementById('tp').classList.add('on');
+    setTimeout(() => { playing = true; last = null; raf = requestAnimationFrame(tick); updateBtn(); }, 60);
+  }
+
+  function tick(ts) {
+    if (!playing) return;
+    if (last !== null) {
+      y -= spd * 0.045 * (ts - last);
+      const el = document.getElementById('scroll-text');
+      const wrap = document.getElementById('scroll-wrap');
+      const max = -(el.scrollHeight - wrap.clientHeight / 2);
+      if (y < max) { y = max; playing = false; updateBtn(); }
+      el.style.transform = 'translateY(' + y + 'px)';
+      const pct = Math.min(100, (-y / (el.scrollHeight - wrap.clientHeight)) * 100);
+      document.getElementById('progress-fill').style.width = Math.max(0, pct) + '%';
+    }
+    last = ts;
+    raf = requestAnimationFrame(tick);
+  }
+
+  function togglePlay() {
+    playing = !playing;
+    if (playing) { last = null; raf = requestAnimationFrame(tick); }
+    else cancelAnimationFrame(raf);
+    updateBtn();
+  }
+
+  function updateBtn() {
+    document.getElementById('pp-btn').innerHTML = playing ? '&#9646;&#9646; Pause' : '&#9654; Play';
+  }
+
+  function adjSize(d) {
+    fs = Math.max(20, Math.min(120, fs + d));
+    document.getElementById('scroll-text').style.fontSize = fs + 'px';
+    document.getElementById('tp-fs').textContent = fs + 'px';
+    document.getElementById('fs').value = fs;
+    document.getElementById('fs-out').textContent = fs + 'px';
+  }
+
+  function adjSpd(d) {
+    spd = Math.max(1, Math.min(10, spd + d));
+    document.getElementById('tp-spd').textContent = spd;
+    document.getElementById('spd').value = spd;
+    document.getElementById('spd-out').textContent = spd;
+  }
+
+  function toggleMirror() {
+    mirrored = !mirrored;
+    document.getElementById('scroll-wrap').style.transform = mirrored ? 'scaleX(-1)' : '';
+    document.getElementById('mir-btn').classList.toggle('lit', mirrored);
+  }
+
+  function restart() {
+    y = 0;
+    document.getElementById('scroll-text').style.transform = 'translateY(0)';
+    document.getElementById('progress-fill').style.width = '0%';
+    if (!playing) { playing = true; last = null; raf = requestAnimationFrame(tick); updateBtn(); }
+  }
+
+  function exit() {
+    playing = false; cancelAnimationFrame(raf);
+    document.getElementById('tp').classList.remove('on');
+    if (mirrored) { mirrored = false; document.getElementById('scroll-wrap').style.transform = ''; document.getElementById('mir-btn').classList.remove('lit'); }
+  }
+
+  document.addEventListener('keydown', function(e) {
+    if (!document.getElementById('tp').classList.contains('on')) return;
+    if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
+    if (e.code === 'ArrowUp') adjSpd(1);
+    if (e.code === 'ArrowDown') adjSpd(-1);
+    if (e.code === 'Equal' || e.code === 'NumpadAdd') adjSize(2);
+    if (e.code === 'Minus' || e.code === 'NumpadSubtract') adjSize(-2);
+    if (e.code === 'KeyR') restart();
+    if (e.code === 'Escape') exit();
+  });
+</script>
+</body>
+</html>
